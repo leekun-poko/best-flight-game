@@ -42,19 +42,35 @@ function sky(ctx, t) {
   const sunX = W * 0.72, sunY = VIEW.horizon - 92;
   const halo = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 150);
   halo.addColorStop(0, 'rgba(255,236,180,0.95)'); halo.addColorStop(0.25, 'rgba(255,205,120,0.55)'); halo.addColorStop(1, 'rgba(255,205,120,0)');
+  const glow = ctx.createRadialGradient(sunX, sunY, 30, sunX, sunY, 430);
+  glow.addColorStop(0, 'rgba(255,214,140,0.34)'); glow.addColorStop(1, 'rgba(255,214,140,0)');
+  ctx.fillStyle = glow; ctx.fillRect(sunX - 440, sunY - 440, 880, 880);
   ctx.fillStyle = halo; ctx.fillRect(sunX - 160, sunY - 160, 320, 320);
   ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(sunX, sunY, 26, 0, 7); ctx.fill();
-  // Dawn clouds, long and thin.
-  ctx.fillStyle = 'rgba(255,225,200,0.5)';
+  // Dawn clouds, long and thin, each with a shaded underside and a lit top.
   for (let i = 0; i < 7; i += 1) {
     const y = 40 + i * 34 + Math.sin(t * 0.05 + i) * 3, x = ((i * 211 + t * 2) % (W + 260)) - 130;
-    ctx.beginPath(); ctx.ellipse(x, y, 120 + i * 9, 9 + (i % 3) * 3, 0, 0, 7); ctx.fill();
+    const rx = 120 + i * 9, ry = 9 + (i % 3) * 3;
+    ctx.fillStyle = 'rgba(96,116,148,0.35)';
+    ctx.beginPath(); ctx.ellipse(x, y + ry * 0.45, rx, ry, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,228,205,0.55)';
+    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,246,230,0.5)';
+    ctx.beginPath(); ctx.ellipse(x - rx * 0.15, y - ry * 0.4, rx * 0.6, ry * 0.5, 0, 0, 7); ctx.fill();
   }
-  // Far mountain silhouettes.
-  ctx.fillStyle = 'rgba(64,90,130,0.55)';
-  ctx.beginPath(); ctx.moveTo(0, VIEW.horizon);
-  for (let x = 0; x <= W; x += 40) ctx.lineTo(x, VIEW.horizon - 46 - Math.abs(Math.sin(x * 0.008)) * 74 - Math.sin(x * 0.021) * 18);
-  ctx.lineTo(W, VIEW.horizon); ctx.closePath(); ctx.fill();
+  // Far mountain silhouettes, in two hazed layers for depth.
+  const ridge = (base, amp, tone) => {
+    ctx.fillStyle = tone;
+    ctx.beginPath(); ctx.moveTo(0, VIEW.horizon);
+    for (let x = 0; x <= W; x += 40) ctx.lineTo(x, VIEW.horizon - base - Math.abs(Math.sin(x * 0.008 + base)) * amp - Math.sin(x * 0.021) * 18);
+    ctx.lineTo(W, VIEW.horizon); ctx.closePath(); ctx.fill();
+  };
+  ridge(70, 60, 'rgba(110,140,180,0.35)');
+  ridge(40, 74, 'rgba(64,90,130,0.55)');
+  // A band of morning haze sitting on the horizon.
+  const haze = ctx.createLinearGradient(0, VIEW.horizon - 46, 0, VIEW.horizon + 14);
+  haze.addColorStop(0, 'rgba(230,238,248,0)'); haze.addColorStop(1, 'rgba(230,238,248,0.38)');
+  ctx.fillStyle = haze; ctx.fillRect(0, VIEW.horizon - 46, W, 60);
 }
 
 function sea(ctx, state, view) {
@@ -80,7 +96,7 @@ function sea(ctx, state, view) {
     const wz = state.z - ((i * 431 + Math.floor(state.z / 2)) % 1200) - 100;
     const wx = state.x + ((i * 613) % 1400) - 700;
     const p = project(state, view, wx, 0, wz);
-    if (p && p.y > VIEW.horizon + 20) { ctx.beginPath(); ctx.ellipse(p.x, p.y, p.scale * 130, p.scale * 26, 0, 0, 7); ctx.fill(); }
+    if (p && p.y > VIEW.horizon + 20 && p.scale < 1.1) { ctx.beginPath(); ctx.ellipse(p.x, p.y, p.scale * 130, p.scale * 26, 0, 0, 7); ctx.fill(); }
   }
   // Moving wave sparkles tied to the world, so motion reads as speed.
   ctx.fillStyle = 'rgba(255,255,255,0.35)';
@@ -110,9 +126,14 @@ function tracePts(ctx, pts) {
 
 function drawIsland(ctx, state, view, isl, idx) {
   const dist = Math.hypot(isl.x - state.x, isl.z - state.z);
-  // Foamy shallows and a sandy beach ring under the green.
+  // Foamy shallows and a sandy beach ring under the green, with a broken
+  // surf line where the water meets the sand.
   const foam = islandOutline(state, view, isl, idx, 1.13, 0);
-  if (foam.length >= 3) { tracePts(ctx, foam); ctx.fillStyle = 'rgba(190,225,225,0.5)'; ctx.fill(); }
+  if (foam.length >= 3 && dist > isl.r * 0.9) { tracePts(ctx, foam); ctx.fillStyle = 'rgba(190,225,225,0.5)'; ctx.fill(); }
+  const surf = islandOutline(state, view, isl, idx, 1.09, 0);
+  if (surf.length >= 3 && dist > isl.r * 0.9) {
+    tracePts(ctx, surf); ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.6; ctx.setLineDash([9, 7]); ctx.stroke(); ctx.setLineDash([]);
+  }
   const sand = islandOutline(state, view, isl, idx, 1.05, 0.4);
   if (sand.length >= 3) { tracePts(ctx, sand); ctx.fillStyle = '#e3d29a'; ctx.fill(); }
   const pts = islandOutline(state, view, isl, idx, 1, 1);
@@ -124,13 +145,30 @@ function drawIsland(ctx, state, view, isl, idx) {
   // Cliff shade along the southern rim and a bright rim light on the beach.
   ctx.strokeStyle = 'rgba(60,50,35,0.35)'; ctx.lineWidth = 3; ctx.stroke();
   tracePts(ctx, pts); ctx.strokeStyle = 'rgba(255,246,200,0.55)'; ctx.lineWidth = 1.2; ctx.stroke();
-  // Meadow and scrub patches inside the island.
-  for (let i = 0; i < 7; i += 1) {
-    const px = isl.x + Math.sin(idx * 9 + i * 2.4) * isl.r * 0.55, pz = isl.z + Math.cos(idx * 7 + i * 1.9) * isl.r * 0.5;
+  // Cliff band: a darker face along the island's lower rim, clipped to the
+  // island shape, so the land reads as raised ground and not a flat disc.
+  ctx.save(); tracePts(ctx, pts); ctx.clip();
+  const yTop = Math.min(...pts.map((p) => p.y)), yBot = Math.max(...pts.map((p) => p.y));
+  const cliff = ctx.createLinearGradient(0, yTop, 0, yBot);
+  cliff.addColorStop(0.55, 'rgba(0,0,0,0)'); cliff.addColorStop(1, 'rgba(43,36,24,0.42)');
+  ctx.fillStyle = cliff; ctx.fillRect(0, yTop, W, yBot - yTop);
+  ctx.restore();
+  // Meadow, scrub and forest mottling inside the island: bigger patches,
+  // then a speckle of small two-tone dots so the green is never one colour.
+  for (let i = 0; i < 12; i += 1) {
+    const px = isl.x + Math.sin(idx * 9 + i * 2.4) * isl.r * 0.6, pz = isl.z + Math.cos(idx * 7 + i * 1.9) * isl.r * 0.55;
     const p = project(state, view, px, terrainHeight(px, pz) + 1.5, pz);
-    if (p && p.scale > 0.25) {
-      ctx.fillStyle = i % 2 ? 'rgba(140,170,90,0.5)' : 'rgba(90,120,70,0.45)';
-      ctx.beginPath(); ctx.ellipse(p.x, p.y, p.scale * 46, p.scale * 15, 0.4, 0, 7); ctx.fill();
+    if (p && p.scale > 0.22 && p.scale < 1.0) {
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(150,180,95,0.5)' : i % 3 === 1 ? 'rgba(90,120,70,0.45)' : 'rgba(52,86,48,0.4)';
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, p.scale * (34 + (i % 4) * 12), p.scale * 13, 0.4, 0, 7); ctx.fill();
+    }
+  }
+  for (let i = 0; i < 26; i += 1) {
+    const px = isl.x + Math.sin(idx * 13 + i * 3.7) * isl.r * 0.78, pz = isl.z + Math.cos(idx * 11 + i * 2.9) * isl.r * 0.72;
+    const p = project(state, view, px, terrainHeight(px, pz) + 1.2, pz);
+    if (p && p.scale > 0.3 && p.scale < 1.2) {
+      ctx.fillStyle = i % 2 ? 'rgba(38,74,40,0.55)' : 'rgba(158,186,102,0.5)';
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1.2, p.scale * 4.5), 0, 7); ctx.fill();
     }
   }
   // Peaks with a sunlit face, a shadow face and snow on top.
@@ -256,7 +294,9 @@ function drawLandmarks(ctx, state, view) {
 export function drawPlaneChase(ctx, state, t) {
   const cx = W / 2, cy = H * 0.62 + Math.sin(t * 2) * 3, s = 1.15;
   ctx.save(); ctx.translate(cx, cy); ctx.rotate(state.roll * 0.55); ctx.scale(s, s);
-  ctx.fillStyle = 'rgba(0,0,0,0.16)'; ctx.beginPath(); ctx.ellipse(0, 74, 88, 10, 0, 0, 7); ctx.fill();
+  // Ground shadow falls to the lower-left, away from the eastern sun, the
+  // same direction as every other shadow in the scene.
+  ctx.fillStyle = 'rgba(0,0,0,0.16)'; ctx.beginPath(); ctx.ellipse(-16, 76, 88, 10, -0.06, 0, 7); ctx.fill();
   // Rear view of a small high-wing tourer in cream and red: you see the back
   // of the fuselage, both wings, the tail fin above and the tailplane below.
   const wingGrad = ctx.createLinearGradient(-126, 0, 126, 0);
@@ -270,6 +310,18 @@ export function drawPlaneChase(ctx, state, t) {
   bodyGrad.addColorStop(0, '#d9cdb2'); bodyGrad.addColorStop(0.42, '#fdf6e3'); bodyGrad.addColorStop(1, '#cfc0a0');
   ctx.fillStyle = bodyGrad; ctx.beginPath(); ctx.ellipse(0, 8, 25, 42, 0, 0, 7); ctx.fill();
   ctx.fillStyle = '#c8402f'; ctx.fillRect(-25, 16, 50, 7);
+  // Panel lines and rivets: seams down the fuselage, joints across the
+  // wings, and a row of rivet dots along each wing's leading edge.
+  ctx.strokeStyle = 'rgba(70,50,35,0.45)'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(-25, -2); ctx.quadraticCurveTo(0, 3, 25, -2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-24, 30); ctx.quadraticCurveTo(0, 35, 24, 30); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-72, -8); ctx.lineTo(-70, 8); ctx.moveTo(72, -8); ctx.lineTo(70, 8); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-104, 1); ctx.lineTo(-102, 13); ctx.moveTo(104, 1); ctx.lineTo(102, 13); ctx.stroke();
+  ctx.fillStyle = 'rgba(60,40,30,0.5)';
+  for (let i = 0; i < 6; i += 1) {
+    ctx.beginPath(); ctx.arc(-112 + i * 17, -3 + i * 0.8, 1.1, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(112 - i * 17, -3 + i * 0.8, 1.1, 0, 7); ctx.fill();
+  }
   ctx.fillStyle = '#c8402f'; ctx.beginPath(); ctx.moveTo(-7, -58); ctx.lineTo(7, -58); ctx.lineTo(11, -22); ctx.lineTo(-11, -22); ctx.closePath(); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(-7, -58, 5, 36);
   const domeGrad = ctx.createRadialGradient(-5, -19, 2, 0, -14, 17);
@@ -277,10 +329,18 @@ export function drawPlaneChase(ctx, state, t) {
   ctx.fillStyle = domeGrad; ctx.beginPath(); ctx.ellipse(0, -14, 16, 11, 0, 0, 7); ctx.fill();
   ctx.fillStyle = '#c8402f'; ctx.fillRect(-46, 34, 92, 9);
   ctx.fillStyle = '#e8dfc8'; ctx.fillRect(-4, 40, 8, 22);
-  // Spinning prop, seen edge-on below the tail: a soft blur with two blades.
-  const blur = Math.abs(Math.sin(state.propSpin * 7));
-  ctx.fillStyle = `rgba(235,235,235,${0.25 + blur * 0.3})`;
-  ctx.beginPath(); ctx.ellipse(0, 56, 5, 17, Math.sin(state.propSpin * 7) * 0.4, 0, 7); ctx.fill();
+  // Spinning prop: a translucent disc with two blade after-images, so the
+  // rotation reads even in a still frame.
+  const spin = state.propSpin * 7;
+  ctx.fillStyle = 'rgba(240,240,240,0.13)';
+  ctx.beginPath(); ctx.ellipse(0, 56, 20, 20, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(240,240,240,0.30)'; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.ellipse(0, 56, 20, 20, 0, 0, 7); ctx.stroke();
+  for (let b = 0; b < 3; b += 1) {
+    const ba = spin + b * 0.55;
+    ctx.fillStyle = `rgba(235,235,235,${0.34 - b * 0.09})`;
+    ctx.beginPath(); ctx.ellipse(0, 56, 4.4, 18, Math.sin(ba) * 0.5, 0, 7); ctx.fill();
+  }
   // Wingtip lights: red on the left, green on the right, white at the tail.
   ctx.fillStyle = '#ff5a4d'; ctx.beginPath(); ctx.arc(-120, 4, 4, 0, 7); ctx.fill();
   ctx.fillStyle = '#5aff8a'; ctx.beginPath(); ctx.arc(120, 4, 4, 0, 7); ctx.fill();
@@ -314,10 +374,36 @@ function gauge(ctx, x, y, r, label, valueText, frac, colour) {
 }
 
 export function drawCockpit(ctx, state, t) {
-  // Window pillars and dashboard, with every instrument lit and alive.
-  ctx.fillStyle = '#232a31';
+  // Window pillars and dashboard, with every instrument lit and alive. The
+  // pillars carry a gradient, seams, rivets and a frame highlight, so they
+  // read as built structure rather than flat boards.
+  const pilL = ctx.createLinearGradient(0, 0, 330, 0);
+  pilL.addColorStop(0, '#161c22'); pilL.addColorStop(1, '#2c353e');
+  ctx.fillStyle = pilL;
   ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(150, 0); ctx.lineTo(330, 330); ctx.lineTo(300, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
+  const pilR = ctx.createLinearGradient(W, 0, W - 330, 0);
+  pilR.addColorStop(0, '#161c22'); pilR.addColorStop(1, '#2c353e');
+  ctx.fillStyle = pilR;
   ctx.beginPath(); ctx.moveTo(W, 0); ctx.lineTo(W - 150, 0); ctx.lineTo(W - 330, 330); ctx.lineTo(W - 300, H); ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(74, 6); ctx.lineTo(238, 300); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(W - 74, 6); ctx.lineTo(W - 238, 300); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(146, 4); ctx.lineTo(326, 326); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(W - 146, 4); ctx.lineTo(W - 326, 326); ctx.stroke();
+  ctx.fillStyle = '#77848f';
+  for (let i = 0; i < 5; i += 1) {
+    ctx.beginPath(); ctx.arc(120 + i * 38, 26 + i * 62, 2.6, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(W - 120 - i * 38, 26 + i * 62, 2.6, 0, 7); ctx.fill();
+  }
+  // A checklist card clipped to the left pillar, like real cockpits carry.
+  ctx.save(); ctx.translate(120, 330); ctx.rotate(0.32);
+  ctx.fillStyle = '#e9e4d2'; ctx.fillRect(-56, -40, 112, 80);
+  ctx.fillStyle = '#31404d'; ctx.font = '800 10.5px system-ui'; ctx.textAlign = 'center'; ctx.fillText('BEFORE TAKE-OFF', 0, -22);
+  ctx.fillStyle = '#5a6a76'; ctx.font = '9.5px system-ui'; ctx.textAlign = 'left';
+  for (const [j, line] of ['THROTTLE .. FREE', 'TRIM ....... SET', 'RINGS .... 0 / 6', 'HOME ..... AHEAD'].entries()) ctx.fillText(line, -46, -2 + j * 14);
+  ctx.fillStyle = '#8a2f24'; ctx.fillRect(-56, -50, 14, 12);
+  ctx.restore();
   const panelGrad = ctx.createLinearGradient(0, H - 218, 0, H);
   panelGrad.addColorStop(0, '#2b3640'); panelGrad.addColorStop(0.5, '#232a31'); panelGrad.addColorStop(1, '#1a2129');
   ctx.fillStyle = panelGrad; ctx.fillRect(0, H - 218, W, 218);
