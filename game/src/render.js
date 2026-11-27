@@ -172,23 +172,57 @@ function drawIsland(ctx, state, view, isl, idx) {
     }
   }
   // Peaks with a sunlit face, a shadow face and snow on top.
-  const peakAt = (ox, oz, h, wdt) => {
-    const peak = project(state, view, isl.x + ox, h, isl.z + oz);
-    const left = project(state, view, isl.x + ox - wdt, 4, isl.z + oz + wdt * 0.5);
-    const right = project(state, view, isl.x + ox + wdt, 4, isl.z + oz + wdt * 0.5);
-    const mid = project(state, view, isl.x + ox, 4, isl.z + oz + wdt * 0.5);
-    if (!peak || !left || !right || !mid) return;
-    ctx.beginPath(); ctx.moveTo(left.x, left.y); ctx.lineTo(peak.x, peak.y); ctx.lineTo(mid.x, mid.y); ctx.closePath();
-    ctx.fillStyle = '#8b9a7d'; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(mid.x, mid.y); ctx.lineTo(peak.x, peak.y); ctx.lineTo(right.x, right.y); ctx.closePath();
-    ctx.fillStyle = '#66755c'; ctx.fill();
-    const s = peak.scale;
-    ctx.beginPath(); ctx.moveTo(peak.x, peak.y); ctx.lineTo(peak.x - 13 * s * 0.35, peak.y + 17 * s * 0.35); ctx.lineTo(peak.x - 3 * s * 0.35, peak.y + 12 * s * 0.35); ctx.lineTo(peak.x + 4 * s * 0.35, peak.y + 16 * s * 0.35); ctx.lineTo(peak.x + 13 * s * 0.35, peak.y + 15 * s * 0.35); ctx.closePath();
-    ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fill();
+  const peakAt = (ox, oz, h, wdt, seed) => {
+    // A natural ridge, not a clean cone: an asymmetric silhouette with a
+    // gentle shoulder on one side and a steep face on the other, split into
+    // a sunlit face and a shadow face along the ridge line.
+    const prof = [
+      [-1.0, 0.0], [-0.78, 0.20], [-0.55, 0.34], [-0.38, 0.58], [-0.20, 0.72],
+      [-0.06, 1.0], [0.10, 0.86], [0.24, 0.80], [0.42, 0.55], [0.62, 0.38], [0.82, 0.16], [1.0, 0.0],
+    ];
+    const pts = [];
+    for (const [fx, fy] of prof) {
+      const wx = isl.x + ox + fx * wdt, wz = isl.z + oz + Math.abs(fx) * wdt * 0.34;
+      const wy = 3 + fy * (h - 3) + Math.sin(seed * 7 + fx * 9) * h * 0.02;
+      const p = project(state, view, wx, wy, wz);
+      if (!p) return;
+      pts.push(p);
+    }
+    const baseMid = project(state, view, isl.x + ox + wdt * 0.05, 3, isl.z + oz + wdt * 0.1);
+    if (!baseMid) return;
+    const summit = pts[5];
+    // Sunlit face (left of the ridge) and shadow face (right of it).
+    ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i <= 5; i += 1) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.lineTo(baseMid.x, baseMid.y); ctx.closePath();
+    ctx.fillStyle = '#8fa07e'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(baseMid.x, baseMid.y);
+    ctx.lineTo(summit.x, summit.y);
+    for (let i = 6; i < pts.length; i += 1) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    ctx.fillStyle = '#5f7052'; ctx.fill();
+    // A rocky band across the shadow face, so it reads as rock, not lawn.
+    ctx.beginPath(); ctx.moveTo(pts[7].x, pts[7].y); ctx.lineTo(pts[8].x, pts[8].y); ctx.lineTo(pts[9].x, pts[9].y); ctx.lineTo(pts[8].x, pts[8].y + (baseMid.y - summit.y) * 0.16); ctx.lineTo(pts[7].x, pts[7].y + (baseMid.y - summit.y) * 0.13); ctx.closePath();
+    ctx.fillStyle = 'rgba(90,88,80,0.5)'; ctx.fill();
+    // Snow following the jagged top of the ridge.
+    ctx.beginPath(); ctx.moveTo(pts[3].x, pts[3].y); ctx.lineTo(pts[4].x, pts[4].y); ctx.lineTo(pts[5].x, pts[5].y); ctx.lineTo(pts[6].x, pts[6].y); ctx.lineTo(pts[7].x, pts[7].y);
+    ctx.lineTo(pts[6].x, pts[6].y + (baseMid.y - summit.y) * 0.14); ctx.lineTo(pts[5].x, pts[5].y + (baseMid.y - summit.y) * 0.17); ctx.lineTo(pts[4].x, pts[4].y + (baseMid.y - summit.y) * 0.13); ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fill();
+    // Pine clusters clinging to the lower slopes.
+    for (let i = 0; i < 7; i += 1) {
+      const fx = -0.72 + i * 0.23 + Math.sin(seed * 13 + i * 3.1) * 0.05;
+      const fy = 0.10 + ((i * 29 + seed * 7) % 22) / 100;
+      const wx = isl.x + ox + fx * wdt, wz = isl.z + oz + Math.abs(fx) * wdt * 0.34 + 6;
+      const p = project(state, view, wx, 3 + fy * (h - 3), wz);
+      if (!p || p.scale < 0.2) continue;
+      const th = Math.max(3, p.scale * 11);
+      ctx.fillStyle = '#2c4c2c';
+      ctx.beginPath(); ctx.moveTo(p.x, p.y - th); ctx.lineTo(p.x - th * 0.34, p.y); ctx.lineTo(p.x + th * 0.34, p.y); ctx.closePath(); ctx.fill();
+    }
   };
   if (isl.peak > 40) {
-    peakAt(0, 0, isl.peak, isl.r * 0.42);
-    if (isl.peak > 90) peakAt(isl.r * 0.34, isl.r * 0.2, isl.peak * 0.55, isl.r * 0.26);
+    peakAt(0, 0, isl.peak, isl.r * 0.42, idx + 1);
+    if (isl.peak > 90) peakAt(isl.r * 0.34, isl.r * 0.2, isl.peak * 0.55, isl.r * 0.26, idx + 5);
   }
   // Tree clusters: little dark pines, denser on the bigger islands.
   const trees = Math.round(isl.r / 26);
