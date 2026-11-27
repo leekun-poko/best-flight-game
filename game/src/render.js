@@ -3,7 +3,7 @@
 // and every instrument are drawn here from the same world the physics uses.
 
 import { ISLANDS, RINGS, RUNWAY, VIEW } from './config.js';
-import { LANDMARKS as LM, coastFactor, terrainHeight } from './world.js';
+import { LANDMARKS as LM, boatPosition, coastFactor, terrainHeight } from './world.js';
 import { altFt, headingDeg, speedKt } from './flight.js';
 
 const W = VIEW.width, H = VIEW.height;
@@ -255,15 +255,28 @@ function drawRing(ctx, state, view, ring, isNext, t) {
   }
 }
 
-function drawLandmarks(ctx, state, view) {
-  for (const lm of LM) {
-    const base = project(state, view, lm.x, 2, lm.z); if (!base) continue;
-    const top = project(state, view, lm.x, 2 + lm.h, lm.z); if (!top) continue;
+function drawLandmarks(ctx, state, view, t) {
+  LM.forEach((lm, li) => {
+    const base = project(state, view, lm.x, 2, lm.z); if (!base) return;
+    const top = project(state, view, lm.x, 2 + lm.h, lm.z); if (!top) return;
     const wpx = Math.max(2, base.scale * 9);
     if (lm.kind === 'lighthouse') {
       ctx.fillStyle = '#f3ede0'; ctx.fillRect(top.x - wpx / 2, top.y, wpx, base.y - top.y);
       ctx.fillStyle = '#d9534f'; ctx.fillRect(top.x - wpx / 2, top.y + (base.y - top.y) * 0.35, wpx, (base.y - top.y) * 0.18);
-      ctx.fillStyle = '#ffd76a'; ctx.beginPath(); ctx.arc(top.x, top.y - 3, Math.max(2, wpx * 0.4), 0, 7); ctx.fill();
+      // The lamp blinks, and its beam sweeps slowly around the strait.
+      const sweep = Math.sin(t * 0.7 + li * 2.1);
+      const beamLen = Math.max(30, base.scale * 300);
+      ctx.fillStyle = 'rgba(255,224,140,0.16)';
+      ctx.beginPath(); ctx.moveTo(top.x, top.y - 3);
+      ctx.lineTo(top.x + sweep * beamLen, top.y - 3 - beamLen * 0.10);
+      ctx.lineTo(top.x + sweep * beamLen, top.y - 3 + beamLen * 0.16);
+      ctx.closePath(); ctx.fill();
+      const blink = 0.55 + 0.45 * Math.sin(t * 2.2 + li * 1.7);
+      const haloR = Math.max(3, wpx * (0.9 + blink * 0.8));
+      const lg = ctx.createRadialGradient(top.x, top.y - 3, 1, top.x, top.y - 3, haloR * 2.2);
+      lg.addColorStop(0, `rgba(255,230,150,${0.75 * blink})`); lg.addColorStop(1, 'rgba(255,230,150,0)');
+      ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(top.x, top.y - 3, haloR * 2.2, 0, 7); ctx.fill();
+      ctx.fillStyle = '#ffe98a'; ctx.beginPath(); ctx.arc(top.x, top.y - 3, Math.max(2, wpx * 0.4), 0, 7); ctx.fill();
     } else {
       ctx.fillStyle = lm.kind === 'tower' ? '#8a6f4d' : '#b06044';
       ctx.fillRect(top.x - wpx, top.y, wpx * 2, base.y - top.y);
@@ -275,7 +288,7 @@ function drawLandmarks(ctx, state, view) {
       ctx.fillRect(top.x - wpx * 0.55, top.y + (base.y - top.y) * 0.45, wh, wh);
       ctx.fillRect(top.x + wpx * 0.3, top.y + (base.y - top.y) * 0.55, wh, wh);
     }
-  }
+  });
   // A wooden pier reaching into the strait from the home shore, with posts.
   const pierA = project(state, view, -320, 2, -60), pierB = project(state, view, -430, 1, -130);
   if (pierA && pierB) {
@@ -467,12 +480,66 @@ export function drawHUD(ctx, state) {
   ctx.restore();
 }
 
+// A loose flock of gulls crossing the dawn sky, wings flapping.
+function drawBirds(ctx, t) {
+  ctx.strokeStyle = 'rgba(30,42,58,0.75)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  for (let i = 0; i < 7; i += 1) {
+    const bx = ((t * 26 + i * 57) % (W + 240)) - 120;
+    const by = 82 + Math.sin(i * 1.7) * 26 + (i % 3) * 17 + Math.sin(t * 1.3 + i) * 4;
+    const flap = Math.sin(t * 7 + i * 1.3) * 5, s = 7 + (i % 3) * 2;
+    ctx.beginPath();
+    ctx.moveTo(bx - s, by - flap); ctx.quadraticCurveTo(bx - s * 0.3, by + 2, bx, by);
+    ctx.quadraticCurveTo(bx + s * 0.3, by + 2, bx + s, by - flap);
+    ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+}
+
+// The strait boat in 3D: a small white-hulled motor boat with a wake that
+// spreads and fades behind it.
+function drawBoat(ctx, state, view, t) {
+  const b = boatPosition(t);
+  const p = project(state, view, b.x, 1, b.z); if (!p || p.scale > 1.4) return;
+  const s = p.scale, dir = b.dir;
+  // Wake: two diverging foam lines and a fading centre wash.
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = Math.max(1, s * 1.6);
+  for (const side of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(p.x - dir * s * 10, p.y);
+    ctx.lineTo(p.x - dir * s * 66, p.y + side * s * 17 + s * 5); ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.20)';
+  ctx.beginPath(); ctx.ellipse(p.x - dir * s * 30, p.y + s * 3, s * 30, s * 4.5, 0, 0, 7); ctx.fill();
+  // Hull, cabin and a red funnel.
+  ctx.fillStyle = '#f3ede0';
+  ctx.beginPath(); ctx.moveTo(p.x - s * 13, p.y); ctx.lineTo(p.x + s * 13, p.y); ctx.lineTo(p.x + s * 9, p.y + s * 5); ctx.lineTo(p.x - s * 9, p.y + s * 5); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#31404d'; ctx.fillRect(p.x - s * 6, p.y - s * 7, s * 11, s * 7);
+  ctx.fillStyle = '#ffd76a'; ctx.fillRect(p.x - s * 3.4, p.y - s * 5.4, s * 2.6, s * 3);
+  ctx.fillStyle = '#c8402f'; ctx.fillRect(p.x + s * 6.4, p.y - s * 10, s * 2.6, s * 10);
+}
+
+// Soft cloud shadows drifting across the land and water, moving with the
+// same wind as the clouds themselves.
+function drawCloudShadows(ctx, state, view, t) {
+  ctx.fillStyle = 'rgba(18,38,40,0.13)';
+  for (let i = 0; i < 5; i += 1) {
+    const wx = state.x - 800 + ((i * 613 + t * 30) % 1900);
+    const wz = state.z - 420 - (i % 3) * 330;
+    const p = project(state, view, wx, 3, wz);
+    if (p && p.scale > 0.15 && p.scale < 1.1) {
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, p.scale * 210, p.scale * 44, 0.1, 0, 7); ctx.fill();
+    }
+  }
+}
+
 export function drawScene(ctx, state, view, t, hideHUD = false) {
   sky(ctx, t); sea(ctx, state, view);
+  drawBirds(ctx, t);
   const order = ISLANDS.map((isl, i) => ({ isl, i, d: Math.hypot(isl.x - state.x, isl.z - state.z) })).sort((a, b) => b.d - a.d);
   for (const { isl, i } of order) drawIsland(ctx, state, view, isl, i);
   drawRunway(ctx, state, view);
-  drawLandmarks(ctx, state, view);
+  drawBoat(ctx, state, view, t);
+  drawCloudShadows(ctx, state, view, t);
+  drawLandmarks(ctx, state, view, t);
   RINGS.forEach((ring, i) => { if (i >= state.nextRing) drawRing(ctx, state, view, ring, i === state.nextRing, t); });
   if (view === 'chase') drawPlaneChase(ctx, state, t);
   if (view === 'cockpit') drawCockpit(ctx, state, t);
@@ -562,6 +629,13 @@ export function drawChart(ctx, state) {
     ctx.fillStyle = '#fff'; ctx.font = '700 13px system-ui'; ctx.textAlign = 'center'; ctx.fillText(String(i + 1), mx(r.x), mz(r.z) + 4);
   });
   // Plane marker.
+  // The strait boat, with its wake drawn as a fading dashed trail.
+  const bp = boatPosition(state.time);
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1.6; ctx.setLineDash([3, 5]);
+  ctx.beginPath(); ctx.moveTo(mx(bp.x - bp.dir * 190), mz(bp.z)); ctx.lineTo(mx(bp.x), mz(bp.z)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#f3ede0';
+  ctx.save(); ctx.translate(mx(bp.x), mz(bp.z)); ctx.rotate(bp.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+  ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(4.4, 5); ctx.lineTo(-4.4, 5); ctx.closePath(); ctx.fill(); ctx.restore();
   ctx.fillStyle = '#ff6b57'; ctx.beginPath(); ctx.arc(mx(state.x), mz(state.z), 8, 0, 7); ctx.fill();
   ctx.strokeStyle = '#fff'; ctx.stroke();
   // Results / flight-data panel: the chart itself stays visible behind it.

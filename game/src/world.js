@@ -42,6 +42,19 @@ export function isLand(x, z) {
 /** Dawn sun direction, low in the east, used for shading every surface. */
 export const SUN = { x: 0.72, y: 0.34, z: -0.4 };
 
+/**
+ * A small boat that motors slowly up the strait and back, leaving a wake.
+ * Its position is a pure function of time, so the 3D scene and the chart
+ * always agree on where it is.
+ */
+export function boatPosition(t) {
+  const span = 2600, leg = ((t * 16) % (span * 2));
+  const along = leg < span ? leg : span * 2 - leg;
+  const x = -1250 + along;
+  const z = -760 + Math.sin(along * 0.004) * 90;
+  return { x, z, dir: leg < span ? 1 : -1 };
+}
+
 /** A lighthouse and a small harbour village on Home Field Isle, as landmarks. */
 export const LANDMARKS = [
   { kind: 'lighthouse', x: -210, z: -180, h: 34 },
