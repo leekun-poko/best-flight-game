@@ -286,6 +286,9 @@ function drawRing(ctx, state, view, ring, isNext, t) {
   if (isNext) {
     ctx.fillStyle = '#fff2c0'; ctx.font = '700 17px system-ui'; ctx.textAlign = 'center';
     ctx.fillText('NEXT RING', p.x, p.y - r - 12);
+    const dist = Math.hypot(ring.x - state.x, ring.z - state.z, ring.alt - state.alt);
+    ctx.fillStyle = 'rgba(255,246,220,0.85)'; ctx.font = '600 14px system-ui';
+    ctx.fillText(`${Math.round(dist / 10) * 10} m`, p.x, p.y - r + 22);
   }
 }
 
@@ -495,6 +498,75 @@ export function drawCockpit(ctx, state, t) {
   ctx.lineCap = 'butt';
 }
 
+// Compass ribbon across the top centre: a moving tape of headings with a
+// fixed marker, like a real heading indicator.
+function drawCompass(ctx, state) {
+  const hdg = headingDeg(state), cx = W / 2, y = 16, w = 360, pxDeg = 4.2;
+  ctx.fillStyle = 'rgba(10,24,36,0.45)'; ctx.fillRect(cx - w / 2, y, w, 40);
+  ctx.strokeStyle = 'rgba(190,225,250,0.4)'; ctx.strokeRect(cx - w / 2, y, w, 40);
+  ctx.save(); ctx.beginPath(); ctx.rect(cx - w / 2, y, w, 40); ctx.clip();
+  ctx.textAlign = 'center';
+  for (let d = -60; d <= 60; d += 5) {
+    const deg = ((Math.round(hdg / 5) * 5 + d) % 360 + 360) % 360;
+    const x = cx + (deg - hdg + (Math.abs(deg - hdg) > 180 ? (deg < hdg ? 360 : -360) : 0)) * pxDeg;
+    if (x < cx - w / 2 || x > cx + w / 2) continue;
+    const major = deg % 30 === 0;
+    ctx.strokeStyle = 'rgba(220,240,255,0.75)'; ctx.lineWidth = major ? 2 : 1;
+    ctx.beginPath(); ctx.moveTo(x, y + 40); ctx.lineTo(x, y + (major ? 28 : 33)); ctx.stroke();
+    if (major) {
+      const names = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+      ctx.fillStyle = names[deg] ? '#ffd76a' : 'rgba(235,247,255,0.9)';
+      ctx.font = names[deg] ? '800 15px system-ui' : '600 12px system-ui';
+      ctx.fillText(names[deg] || String(deg).padStart(3, '0'), x, y + 20);
+    }
+  }
+  ctx.restore();
+  ctx.fillStyle = '#ffb52e';
+  ctx.beginPath(); ctx.moveTo(cx, y + 46); ctx.lineTo(cx - 6, y + 56); ctx.lineTo(cx + 6, y + 56); ctx.closePath(); ctx.fill();
+}
+
+// Moving tapes at the screen edges: altitude on the right, speed on the
+// left, each with instrument ticks and a boxed current value.
+function drawTapes(ctx, state) {
+  const tape = (x, value, step, span, fmt, label) => {
+    const cy = H * 0.44, pxPer = 1.1;
+    ctx.fillStyle = 'rgba(10,24,36,0.42)'; ctx.fillRect(x, cy - 108, 62, 216);
+    ctx.strokeStyle = 'rgba(190,225,250,0.35)'; ctx.strokeRect(x, cy - 108, 62, 216);
+    ctx.save(); ctx.beginPath(); ctx.rect(x, cy - 108, 62, 216); ctx.clip();
+    ctx.font = '600 11.5px system-ui';
+    const base = Math.round(value / step) * step;
+    for (let v = base - span; v <= base + span; v += step) {
+      if (v < 0) continue;
+      const yy = cy + (value - v) * pxPer;
+      ctx.strokeStyle = 'rgba(220,240,255,0.7)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(x + 46, yy); ctx.lineTo(x + 60, yy); ctx.stroke();
+      ctx.fillStyle = 'rgba(235,247,255,0.9)'; ctx.textAlign = 'right'; ctx.fillText(fmt(v), x + 42, yy + 4);
+    }
+    ctx.restore();
+    ctx.fillStyle = 'rgba(8,18,28,0.85)'; ctx.fillRect(x + 3, cy - 13, 56, 26);
+    ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 1.4; ctx.strokeRect(x + 3, cy - 13, 56, 26);
+    ctx.fillStyle = '#fff6da'; ctx.font = '800 14px system-ui'; ctx.textAlign = 'center'; ctx.fillText(fmt(Math.round(value)), x + 31, cy + 5);
+    ctx.fillStyle = 'rgba(200,230,250,0.8)'; ctx.font = '700 10.5px system-ui'; ctx.fillText(label, x + 31, cy + 128);
+  };
+  tape(14, speedKt(state), 10, 90, (v) => String(v), 'KT');
+  tape(W - 76, altFt(state), 50, 450, (v) => String(v), 'FT');
+}
+
+// Small name-and-height labels floating over the islands, in the same
+// wording as the chart, so the flight view and the chart read as one world.
+function drawIslandLabels(ctx, state, view) {
+  ctx.textAlign = 'center';
+  for (const isl of ISLANDS) {
+    const p = project(state, view, isl.x, isl.peak + 46, isl.z);
+    if (!p || p.scale < 0.12 || p.scale > 1.1) continue;
+    if (p.x < 60 || p.x > W - 60 || p.y < 70 || p.y > H - 240) continue;
+    ctx.fillStyle = 'rgba(255,250,232,0.88)'; ctx.font = '600 13px system-ui';
+    ctx.fillText(isl.name, p.x, p.y);
+    ctx.fillStyle = 'rgba(255,250,232,0.62)'; ctx.font = '11px system-ui';
+    ctx.fillText(`▲ ${isl.peak} m`, p.x, p.y + 15);
+  }
+}
+
 export function drawHUD(ctx, state) {
   ctx.save();
   ctx.fillStyle = 'rgba(10,24,36,0.62)'; ctx.fillRect(18, 16, 342, 104);
@@ -511,6 +583,8 @@ export function drawHUD(ctx, state) {
   ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(W / 2, H * 0.42, 13, 0, 7); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(W / 2 - 24, H * 0.42); ctx.lineTo(W / 2 - 14, H * 0.42); ctx.moveTo(W / 2 + 14, H * 0.42); ctx.lineTo(W / 2 + 24, H * 0.42); ctx.stroke();
+  drawCompass(ctx, state);
+  drawTapes(ctx, state);
   ctx.restore();
 }
 
@@ -575,6 +649,7 @@ export function drawScene(ctx, state, view, t, hideHUD = false) {
   drawCloudShadows(ctx, state, view, t);
   drawLandmarks(ctx, state, view, t);
   RINGS.forEach((ring, i) => { if (i >= state.nextRing) drawRing(ctx, state, view, ring, i === state.nextRing, t); });
+  if (!hideHUD) drawIslandLabels(ctx, state, view);
   if (view === 'chase') drawPlaneChase(ctx, state, t);
   if (view === 'cockpit') drawCockpit(ctx, state, t);
   if (!hideHUD) drawHUD(ctx, state);
@@ -652,6 +727,17 @@ export function drawChart(ctx, state) {
   ctx.fillStyle = 'rgba(230,242,250,0.85)'; ctx.fillRect(90, H - 34, 150, 5);
   ctx.fillRect(90, H - 38, 3, 12); ctx.fillRect(237, H - 38, 3, 12);
   ctx.font = '12px system-ui'; ctx.textAlign = 'center'; ctx.fillText('500 m', 165, H - 44);
+  // Legend, so every mark on the chart explains itself.
+  ctx.fillStyle = 'rgba(8,20,32,0.66)'; ctx.fillRect(688, 452, 196, 158);
+  ctx.strokeStyle = 'rgba(150,200,235,0.45)'; ctx.lineWidth = 1.2; ctx.strokeRect(688, 452, 196, 158);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#cfe8fa'; ctx.font = '800 12.5px system-ui'; ctx.fillText('LEGEND', 704, 476);
+  ctx.font = '12px system-ui'; ctx.fillStyle = '#e6f2fa';
+  const legendRow = (y, drawMark, text) => { ctx.save(); ctx.translate(716, y - 4); drawMark(); ctx.restore(); ctx.fillText(text, 736, y); };
+  legendRow(500, () => { ctx.strokeStyle = '#7be3a8'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(0, 0, 7, 0, 7); ctx.stroke(); }, 'ring — flown');
+  legendRow(524, () => { ctx.strokeStyle = '#ffb52e'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(0, 0, 7, 0, 7); ctx.stroke(); }, 'ring — next');
+  legendRow(548, () => { ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(10, 0); ctx.stroke(); ctx.setLineDash([]); }, 'planned route');
+  legendRow(572, () => { ctx.fillStyle = '#d8d2b8'; ctx.beginPath(); ctx.moveTo(-7, 5); ctx.lineTo(0, -6); ctx.lineTo(7, 5); ctx.closePath(); ctx.fill(); }, 'peak · height in m');
+  legendRow(596, () => { ctx.fillStyle = '#ff6b57'; ctx.beginPath(); ctx.arc(0, 0, 5.5, 0, 7); ctx.fill(); }, 'your aircraft');
   // Runway and route.
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(mx(0), mz(RUNWAY.zFrom)); ctx.lineTo(mx(0), mz(RUNWAY.zTo)); ctx.stroke();
   ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 2.5; ctx.setLineDash([8, 7]); ctx.beginPath();
